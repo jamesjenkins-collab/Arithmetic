@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Year 5 Arithmetic – Classroom Board Practice</title>
+  <style>
+    :root{
+      --ink:#1e293b; --muted:#64748b; --card:#ffffff; --edge:#d8dee9; --bg:#f1f5f9; --accent:#2563eb;
+    }
+    *{box-sizing:border-box}
+    body {font-family: Inter, system-ui, Arial, sans-serif; background: var(--bg); color: var(--ink); margin: 0; padding: 20px;}
+    h1 {text-align: center; margin: 8px 0 16px; font-size: clamp(20px,3vw,28px)}
+    .controls {display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin: 0 0 16px}
+    select, button {font-size: 16px; padding: 8px 10px; border-radius: 10px; border:1px solid var(--edge); background:#fff}
+    button.primary{background:var(--accent); color:#fff; border:0; cursor:pointer}
+    .grid {display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px;}
+    .qbox {background: var(--card); border: 2px solid var(--edge); border-radius: 14px; padding: 18px; font-size: 22px; box-shadow: 0 6px 16px rgba(2,6,23,.06);} 
+    .qnum {font-size: 13px; color: var(--muted); margin-bottom: 6px;}
+    .skill {font-size: 14px; color: var(--muted); margin-top: 10px; font-style: italic;}
+    .answer {font-size: 18px; color: var(--accent); margin-top: 8px; display:none;}
+    .footer {margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted);} 
+  </style>
+</head>
+<body>
+  <h1>Year 5 Arithmetic – Daily Practice Board</h1>
+
+  <div class="controls">
+    <label for="skillSelect">Skill set:</label>
+    <select id="skillSelect">
+      <option value="all">Mixed Bag 🎲</option>
+      <option value="place">Place Value</option>
+      <option value="addsub">Add & Subtract</option>
+      <option value="mult_short">Multiply (short)</option>
+      <option value="div_short">Divide (short)</option>
+      <option value="scale10s">× / ÷ by 10, 100, 1000</option>
+      <option value="frac_addsub">Fractions – add/sub</option>
+      <option value="frac_xdiv_int">Fractions – × / ÷ integer</option>
+      <option value="frac_of">Fraction of an amount</option>
+      <option value="dec_ops">Decimals – + / −</option>
+      <option value="dec_times_int">Decimals – × integer</option>
+      <option value="fdp">Fractions ↔ Decimals ↔ %</option>
+      <option value="percent">Percentages of amounts</option>
+    </select>
+    <label for="count">Questions:</label>
+    <select id="count">
+      <option>10</option>
+      <option selected>15</option>
+      <option>20</option>
+    </select>
+    <button class="primary" onclick="render()">🎲 Generate</button>
+    <button onclick="toggleAnswers()">👀 Show/Hide Answers</button>
+  </div>
+
+  <div id="questions" class="grid"></div>
+  <div class="footer">Project this and let pupils answer on mini-whiteboards. Each click of <b>Generate</b> creates a new Year 5-style set.</div>
+
+  <script>
+    const rint = (a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+    const choice = arr => arr[Math.floor(Math.random()*arr.length)];
+    const comma = n => n.toLocaleString('en-GB');
+
+    function simplify(num,den){let g=(function gcd(a,b){return b?gcd(b,a%b):a})(Math.abs(num),Math.abs(den));return [num/g,den/g];}
+
+    function qPlace(){const n=rint(1000,9999);const d1=Math.floor(n/1000)*1000;const rest=n-d1;return {q:`${comma(n)} = ${comma(d1)} + __`,skill:'Place Value',answer:rest};}
+    function qAddSub(){const a=rint(100,9999),b=rint(10,999);const op=Math.random()<0.5?'+':'−';const ans=op==='+'?a+b:a-b;return {q:`${comma(a)} ${op} ${comma(b)} =`,skill:'Add & Subtract',answer:comma(ans)}}
+    function qMultShort(){const a=rint(100,999),b=rint(2,12);return {q:`${a} × ${b} =`,skill:'Multiply (short)',answer:a*b}}
+    function qDivShort(){const b=choice([2,3,4,5,6,8,9]);const a=b*rint(10,50);return {q:`${a} ÷ ${b} =`,skill:'Divide (short)',answer:a/b}}
+    function qScale10s(){const n=rint(1,9999),f=choice([10,100,1000]);const dir=choice(['×','÷']);const ans=dir==='×'?n*f:n/f;return {q:`${n} ${dir} ${f} =`,skill:'× / ÷ 10,100,1000',answer:ans}}
+
+    function qFracAddSub(){const den=choice([2,3,4,5,6,8,10]);const n1=rint(1,den-1);let n2=rint(1,den-1);if(n2>n1)[n1,n2]=[n2,n1];const op=Math.random()<0.5?'+':'−';if(op==='−'&&n1<n2)[n1,n2]=[n2,n1];let ansNum=op==='+'?n1+n2:n1-n2;let ansDen=den;const [sn,sd]=simplify(ansNum,ansDen);return {q:`${n1}/${den} ${op} ${n2}/${den} =`,skill:'Fractions add/sub',answer:`${sn}/${sd}`}};
+    function qFracXDivInt(){const d=choice([2,3,4,5,6,8,10]);const n=rint(1,d-1);const k=rint(2,9);const op=choice(['×','÷']);let ansNum,ansDen;if(op==='×'){ansNum=n*k;ansDen=d;}else{ansNum=n;ansDen=d*k;}const [sn,sd]=simplify(ansNum,ansDen);return {q:`${n}/${d} ${op} ${k} =`,skill:'Fractions ×/÷ integer',answer:`${sn}/${sd}`};}
+    function qFracOf(){const d=choice([2,3,4,5,6,8,10]);const n=rint(1,d-1);const mult=rint(2,20);const amt=d*mult;return {q:`${n}/${d} of ${amt} =`,skill:'Fraction of an amount',answer:(n/d)*amt};}
+
+    function qDecOps(){const a=(rint(10,999)/10).toFixed(1),b=(rint(10,999)/100).toFixed(2);return {q:`${a} + ${b} =`,skill:'Decimals +/−',answer:(parseFloat(a)+parseFloat(b)).toFixed(2)}}
+    function qDecTimesInt(){const a=(rint(1,99)/10).toFixed(1),b=rint(2,12);return {q:`${a} × ${b} =`,skill:'Decimals × integer',answer:(parseFloat(a)*b).toFixed(2)}}
+
+    function qFDP(){return {q:`1/2 = ____%`,skill:'Fractions ↔ Decimals ↔ %',answer:'50% or 0.5'}}
+    function qPercent(){const p=choice([10,25,50,75]);const n=rint(100,1000);return {q:`${p}% of ${n} =`,skill:'Percentages of amounts',answer:(p/100)*n}}
+
+    const BANK={
+      place:[qPlace],
+      addsub:[qAddSub],
+      mult_short:[qMultShort],
+      div_short:[qDivShort],
+      scale10s:[qScale10s],
+      frac_addsub:[qFracAddSub],
+      frac_xdiv_int:[qFracXDivInt],
+      frac_of:[qFracOf],
+      dec_ops:[qDecOps],
+      dec_times_int:[qDecTimesInt],
+      fdp:[qFDP],
+      percent:[qPercent]
+    };
+
+    const SKILL_KEYS=Object.keys(BANK);
+
+    function makeQuestions(){
+      const N=+document.getElementById('count').value;
+      const choiceSet=document.getElementById('skillSelect').value;
+      const qs=[];
+      if(choiceSet==='all'){
+        for(let i=0;i<N;i++){const key=choice(SKILL_KEYS);qs.push(choice(BANK[key])());}
+      } else {
+        const gens=BANK[choiceSet]||[qAddSub];
+        for(let i=0;i<N;i++){qs.push(choice(gens)());}
+      }
+      return qs;
+    }
+
+    function render(){
+      const cont=document.getElementById('questions');
+      cont.innerHTML='';
+      const qs=makeQuestions();
+      qs.forEach((q,i)=>{
+        const div=document.createElement('div');
+        div.className='qbox';
+        div.innerHTML=`<div class="qnum">Q${i+1}</div><div>${q.q}</div><div class="skill">${q.skill}</div><div class="answer">Ans: ${q.answer||''}</div>`;
+        cont.appendChild(div);
+      });
+    }
+
+    function toggleAnswers(){
+      document.querySelectorAll('.answer').forEach(a=>{
+        a.style.display=(a.style.display==='none'||a.style.display==='')?'block':'none';
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>
