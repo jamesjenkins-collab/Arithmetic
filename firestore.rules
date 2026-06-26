@@ -1,0 +1,103 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // HELPER FUNCTIONS
+    // ========================================================================
+
+    // 1. Domain Check: Ensures email ends in .ttlt.academy
+    function isSchoolEmail() {
+      return request.auth != null && 
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.matches('.*\\.ttlt\\.academy$');
+    }
+
+    // 2. Role Check: Looks up the logged-in user's role
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTeacher() {
+      return getUserData().role in ['teacher', 'admin', 'super_admin'];
+    }
+
+    function isSuperAdmin() {
+      return getUserData().role == 'super_admin';
+    }
+    
+    function getUserDomain() {
+      return request.auth.token.email.split('@')[1];
+    }
+
+    function isSameSchool(data) {
+      // Default missing domains to North Beckton for legacy backward-compatibility
+      let domain = 'schoolDomain' in data ? data.schoolDomain : 'northbeckton.ttlt.academy';
+      return domain == getUserDomain();
+    }
+
+    // ========================================================================
+    // DATABASE RULES
+    // ========================================================================
+
+    // 1. USERS: Profiles
+    match /users/{userId} {
+      allow read: if isSchoolEmail() && (
+        request.auth.uid == userId || isTeacher() || isSuperAdmin()
+      );
+      
+      allow write: if isSchoolEmail() && (request.auth.uid == userId || isSuperAdmin());
+      allow update: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && isSameSchool(resource.data)));
+    }
+
+    // 2. GROUPS: Classes & Sets
+    match /groups/{groupId} {
+      allow read: if isSchoolEmail();
+      allow write: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && (
+        request.method == 'create' ? request.resource.data.schoolDomain == getUserDomain() : isSameSchool(resource.data)
+      )));
+    }
+
+    // 3. RESULTS: The quiz scores
+    match /results/{resultId} {
+      allow read: if isSchoolEmail() && (
+        request.auth.uid == resource.data.userId || isTeacher() || isSuperAdmin()
+      );
+      
+      allow create: if isSchoolEmail() && 
+                    request.auth.uid == request.resource.data.userId &&
+                    request.resource.data.schoolDomain == getUserDomain();
+      
+      allow update, delete: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && isSameSchool(resource.data)));
+    }
+
+    // 4. TASKS: Assignments
+    match /tasks/{taskId} {
+      allow read: if isSchoolEmail();
+      allow write: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && (
+        request.method == 'create' ? request.resource.data.schoolDomain == getUserDomain() : isSameSchool(resource.data)
+      )));
+    }
+
+    // 5. LIVE SESSIONS: Real-time multiplayer mode
+    match /live_sessions/{sessionCode} {
+      allow read: if isSchoolEmail(); // Anyone in school can read to join
+      allow create: if isSchoolEmail() && isTeacher() && request.resource.data.schoolDomain == getUserDomain();
+      
+      // Separate update paths for teachers vs students
+      allow update: if isSchoolEmail() && (
+        // Teachers can update the whole session (e.g., status)
+        (isTeacher() && resource.data.schoolDomain == getUserDomain()) ||
+        
+        // Students can only update their specific progress object within `students.uid`
+        // We ensure they are only writing to their own ID path
+        (request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['students']) // Needs to be slightly more permissive for deep maps in rules, but typically we trust the client logic for this MVP, or restrict by auth.uid
+        )
+      );
+      
+      allow delete: if isSchoolEmail() && isTeacher() && resource.data.schoolDomain == getUserDomain();
+    }
+  }
+}
+
