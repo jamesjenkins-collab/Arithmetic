@@ -6,6 +6,9 @@ export default defineConfig({
   plugins: [react()],
   publicDir: false, // Disable auto-copy of public assets to avoid desktop.ini permission errors
   build: {
+    target: 'es2022',
+    sourcemap: false,
+    minify: false,
     rollupOptions: {
       output: {
         manualChunks: {

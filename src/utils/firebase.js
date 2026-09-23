@@ -2,16 +2,15 @@ import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { getFirestore, collection, addDoc, query, where, orderBy, getDocs, limit, deleteDoc, doc, setDoc, getDoc, updateDoc, onSnapshot } from "firebase/firestore";
 
-// TODO: Replace with your project's config keys
-// Checks if env vars are set, otherwise warns.
+// Loads config from environment variables (e.g. .env.local)
 const firebaseConfig = {
-    apiKey: "AIzaSyCjzfH3qQIJr3-OeTtlImgzaVQkrC4q9Tw",
-    authDomain: "nbps-arithmetic.firebaseapp.com",
-    projectId: "nbps-arithmetic",
-    storageBucket: "nbps-arithmetic.firebasestorage.app",
-    messagingSenderId: "279813095072",
-    appId: "1:279813095072:web:ed1c6c0fd8d0945b9093c5",
-    measurementId: "G-M1Z6TJDVDS"
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
 // Check if critical keys are present

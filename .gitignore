@@ -34,3 +34,4 @@ secrets.json
 *.key
 config.json
 desktop.ini
+env_config
