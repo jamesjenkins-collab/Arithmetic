@@ -53,9 +53,14 @@ service cloud.firestore {
     // 2. GROUPS: Classes & Sets
     match /groups/{groupId} {
       allow read: if isSchoolEmail();
-      allow write: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && (
+      allow create, delete: if isSchoolEmail() && (isSuperAdmin() || (isTeacher() && (
         request.method == 'create' ? request.resource.data.schoolDomain == getUserDomain() : isSameSchool(resource.data)
       )));
+      allow update: if isSchoolEmail() && (
+        isSuperAdmin() ||
+        (isTeacher() && isSameSchool(resource.data)) ||
+        (isSameSchool(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds']))
+      );
     }
 
     // 3. RESULTS: The quiz scores

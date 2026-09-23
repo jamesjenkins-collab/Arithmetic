@@ -33,3 +33,4 @@ secrets.json
 *.pem
 *.key
 config.json
+desktop.ini

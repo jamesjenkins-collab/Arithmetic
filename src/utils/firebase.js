@@ -138,7 +138,17 @@ export const getUsers = async (schoolDomain, role = null) => {
     return snap.docs.map(d => d.data());
 };
 
-// --- Group Management (Classes & Sets) ---
+// --- Class Code & Group Management (Classes & Sets) ---
+export const generateClassCode = () => {
+    // 6 chars alphanumeric, excluding 0, O, 1, I, L to avoid student transcription confusion
+    const chars = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return code;
+};
+
 export const getGroups = async (schoolDomain) => {
     if (!db || !schoolDomain) return [];
     const q = query(collection(db, "groups"), where("schoolDomain", "==", schoolDomain));
@@ -148,10 +158,12 @@ export const getGroups = async (schoolDomain) => {
 
 export const createGroup = async (schoolDomain, groupData) => {
     if (!db || !schoolDomain) return;
-    // groupData: { name, type: 'class'|'set', parentId (for sets), teacherIds: [], studentIds: [] }
+    // groupData: { name, type: 'class'|'set', parentId (for sets), teacherIds: [], studentIds: [], code?: string }
+    const code = (groupData.code || generateClassCode()).toUpperCase();
     return await addDoc(collection(db, "groups"), {
         schoolDomain,
         ...groupData,
+        code,
         createdAt: new Date()
     });
 };
@@ -165,6 +177,120 @@ export const updateGroup = async (groupId, updates) => {
 export const deleteGroup = async (groupId) => {
     if (!db) return;
     await deleteDoc(doc(db, "groups", groupId));
+};
+
+export const joinGroupByCode = async (classCode, user) => {
+    if (!db || !user) throw new Error("You must be logged in to join a class.");
+    const cleanCode = classCode.trim().toUpperCase();
+    if (!cleanCode) throw new Error("Please enter a valid class code.");
+
+    const schoolDomain = getDomain(user.email);
+    if (!schoolDomain) throw new Error("Invalid school domain.");
+
+    // Query groups in the user's school domain with this code
+    const q = query(
+        collection(db, "groups"),
+        where("schoolDomain", "==", schoolDomain),
+        where("code", "==", cleanCode)
+    );
+    const snap = await getDocs(q);
+
+    if (snap.empty) {
+        throw new Error(`Class code "${cleanCode}" not found in your school. Please check with your teacher.`);
+    }
+
+    const groupDoc = snap.docs[0];
+    const group = { id: groupDoc.id, ...groupDoc.data() };
+    const currentStudents = group.studentIds || [];
+
+    if (currentStudents.includes(user.uid)) {
+        return { group, alreadyJoined: true };
+    }
+
+    // If joining a group of type 'class', transfer from any existing 'class' in the school
+    if (group.type === 'class') {
+        const allGroupsQ = query(collection(db, "groups"), where("schoolDomain", "==", schoolDomain));
+        const allGroupsSnap = await getDocs(allGroupsQ);
+        for (const gDoc of allGroupsSnap.docs) {
+            const gData = gDoc.data();
+            if (gDoc.id !== group.id && gData.type === 'class' && (gData.studentIds || []).includes(user.uid)) {
+                const updated = (gData.studentIds || []).filter(id => id !== user.uid);
+                await updateDoc(doc(db, "groups", gDoc.id), { studentIds: updated });
+            }
+        }
+    }
+
+    // Add student to the target group
+    const newStudentIds = [...currentStudents, user.uid];
+    await updateDoc(doc(db, "groups", group.id), { studentIds: newStudentIds });
+
+    // Also update user profile groups if available
+    try {
+        const userRef = doc(db, "users", user.uid);
+        const userSnap = await getDoc(userRef);
+        if (userSnap.exists()) {
+            const userGroups = userSnap.data().groups || [];
+            if (!userGroups.includes(group.id)) {
+                await updateDoc(userRef, { groups: [...userGroups, group.id] });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not update user profile groups:", e);
+    }
+
+    return { group, alreadyJoined: false };
+};
+
+export const leaveGroup = async (groupId, userId) => {
+    if (!db || !groupId || !userId) return;
+    const groupRef = doc(db, "groups", groupId);
+    const snap = await getDoc(groupRef);
+    if (snap.exists()) {
+        const studentIds = (snap.data().studentIds || []).filter(id => id !== userId);
+        await updateDoc(groupRef, { studentIds });
+    }
+};
+
+export const bulkMoveStudents = async (sourceGroupId, targetGroupId, studentIdsToMove) => {
+    if (!db || !studentIdsToMove || studentIdsToMove.length === 0) return;
+
+    if (sourceGroupId) {
+        const srcRef = doc(db, "groups", sourceGroupId);
+        const srcSnap = await getDoc(srcRef);
+        if (srcSnap.exists()) {
+            const updatedSrc = (srcSnap.data().studentIds || []).filter(id => !studentIdsToMove.includes(id));
+            await updateDoc(srcRef, { studentIds: updatedSrc });
+        }
+    }
+
+    if (targetGroupId) {
+        const tgtRef = doc(db, "groups", targetGroupId);
+        const tgtSnap = await getDoc(tgtRef);
+        if (tgtSnap.exists()) {
+            const currentTgt = tgtSnap.data().studentIds || [];
+            const merged = Array.from(new Set([...currentTgt, ...studentIdsToMove]));
+            await updateDoc(tgtRef, { studentIds: merged });
+        }
+    }
+};
+
+export const migrateLegacyData = async () => {
+    if (!db) return;
+    const defaultDomain = "northbeckton.ttlt.academy";
+    const collections = ['groups', 'results', 'tasks'];
+    for (const coll of collections) {
+        const q = collection(db, coll);
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+            const data = d.data();
+            const updates = {};
+            if (!data.schoolDomain) updates.schoolDomain = defaultDomain;
+            if (coll === 'groups' && !data.code) updates.code = generateClassCode();
+            if (Object.keys(updates).length > 0) {
+                await updateDoc(doc(db, coll, d.id), updates);
+            }
+        }
+    }
 };
 
 export const updateUserRole = async (userId, role) => {

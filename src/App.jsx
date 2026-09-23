@@ -7,7 +7,7 @@ import { TeacherDashboard } from "./components/TeacherDashboard";
 import { AdminDashboard } from "./components/AdminDashboard";
 import { LiveStudentView } from "./components/LiveStudentView";
 import { makeQuestions } from "./utils/generators";
-import { auth, saveQuizResult, getHistory, syncUserProfile, getGroups, getTasks, completeTaskForUser, logout, joinLiveSession } from "./utils/firebase";
+import { auth, saveQuizResult, getHistory, syncUserProfile, getGroups, getTasks, completeTaskForUser, logout, joinLiveSession, joinGroupByCode, leaveGroup } from "./utils/firebase";
 import { checkAnswer } from "./utils/validation";
 import { onAuthStateChanged } from "firebase/auth";
 
@@ -35,6 +35,10 @@ function App() {
   const [history, setHistory] = useState([]);
   const [activeTasks, setActiveTasks] = useState([]);
   const [currentTask, setCurrentTask] = useState(null);
+  const [enrolledGroups, setEnrolledGroups] = useState([]);
+  const [classCodeInput, setClassCodeInput] = useState("");
+  const [classCodeMessage, setClassCodeMessage] = useState(null);
+  const [isJoiningClass, setIsJoiningClass] = useState(false);
   const [showSuperAdmin, setShowSuperAdmin] = useState(false);
   const [liveSessionCode, setLiveSessionCode] = useState(null);
   const [joinCodeInput, setJoinCodeInput] = useState("");
@@ -59,10 +63,10 @@ function App() {
     try {
       // 1. Get groups the user is in
       const allGroups = await getGroups(schoolDomain);
-      const userGroupIds = allGroups
-        .filter(g => g.studentIds?.includes(uid))
-        .map(g => g.id);
+      const myGroups = allGroups.filter(g => (g.studentIds || []).includes(uid));
+      setEnrolledGroups(myGroups);
 
+      const userGroupIds = myGroups.map(g => g.id);
       if (userGroupIds.length === 0) {
         setActiveTasks([]);
         return;
@@ -78,6 +82,42 @@ function App() {
     }
   };
 
+  const handleJoinClass = async (e) => {
+    e.preventDefault();
+    if (!classCodeInput.trim() || !user) return;
+    setIsJoiningClass(true);
+    setClassCodeMessage(null);
+    try {
+      const res = await joinGroupByCode(classCodeInput.trim(), user);
+      if (res.alreadyJoined) {
+        setClassCodeMessage({ type: 'info', text: `You are already enrolled in ${res.group.name}.` });
+      } else {
+        setClassCodeMessage({ type: 'success', text: `Success! You joined ${res.group.name} (${res.group.type}). 🎒` });
+      }
+      setClassCodeInput("");
+      const domain = profile?.schoolDomain || user.email?.split('@')[1];
+      if (domain) {
+        await loadTasks(user.uid, domain);
+      }
+    } catch (err) {
+      setClassCodeMessage({ type: 'error', text: err.message || "Failed to join class." });
+    } finally {
+      setIsJoiningClass(false);
+    }
+  };
+
+  const handleLeaveClass = async (groupId, groupName) => {
+    if (!user || !window.confirm(`Leave ${groupName}?`)) return;
+    try {
+      await leaveGroup(groupId, user.uid);
+      const domain = profile?.schoolDomain || user.email?.split('@')[1];
+      if (domain) {
+        await loadTasks(user.uid, domain);
+      }
+    } catch (err) {
+      console.error("Failed to leave group:", err);
+    }
+  };
 
   // Admin State
   const [showAdmin, setShowAdmin] = useState(false);
@@ -107,6 +147,8 @@ function App() {
       } else {
         setHistory([]);
         setActiveTasks([]);
+        setEnrolledGroups([]);
+        setClassCodeMessage(null);
         setProfile(null);
         setShowAdmin(false);
         setShowSuperAdmin(false);
@@ -394,6 +436,80 @@ function App() {
         />
       ) : (
         <>
+          {/* Pupil Class Enrollment Banner & Code Box */}
+          {user && (
+            <div className="student-class-banner">
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 'bold', textTransform: 'uppercase', color: '#64748b', marginBottom: '6px' }}>
+                  My Class & Sets
+                </div>
+                {enrolledGroups.length === 0 ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#b45309', fontSize: '14px' }}>
+                    <span>⚠️ Not enrolled in any class yet. Enter your class code to join!</span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                    {enrolledGroups.map(g => (
+                      <span key={g.id} className={g.type === 'class' ? 'class-tag' : 'set-tag'}>
+                        {g.type === 'class' ? '🏫 ' : '📚 '}
+                        {g.name}
+                        <button 
+                          onClick={() => handleLeaveClass(g.id, g.name)}
+                          style={{ border: 'none', background: 'none', color: '#ef4444', marginLeft: '6px', cursor: 'pointer', padding: '0 2px', fontSize: '13px', fontWeight: 'bold', boxShadow: 'none' }}
+                          title="Leave this class/set"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Join Class with Code Form */}
+              <div>
+                <form onSubmit={handleJoinClass} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input 
+                    type="text" 
+                    value={classCodeInput}
+                    onChange={(e) => setClassCodeInput(e.target.value.toUpperCase())}
+                    placeholder="Enter Class Code" 
+                    maxLength={8}
+                    style={{ 
+                      padding: '8px 12px', 
+                      borderRadius: '8px', 
+                      border: '1px solid #cbd5e1', 
+                      width: '170px', 
+                      textTransform: 'uppercase', 
+                      textAlign: 'center', 
+                      letterSpacing: '0.12em', 
+                      fontWeight: 'bold',
+                      fontSize: '14px'
+                    }}
+                  />
+                  <button 
+                    type="submit" 
+                    className="primary" 
+                    style={{ padding: '8px 16px', fontSize: '14px' }}
+                    disabled={isJoiningClass || !classCodeInput.trim()}
+                  >
+                    {isJoiningClass ? 'Joining...' : 'Join Class'}
+                  </button>
+                </form>
+                {classCodeMessage && (
+                  <div style={{ 
+                    fontSize: '12px', 
+                    marginTop: '6px', 
+                    color: classCodeMessage.type === 'error' ? '#ef4444' : '#16a34a',
+                    fontWeight: '500'
+                  }}>
+                    {classCodeMessage.text}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div style={{ textAlign: 'center', marginBottom: '32px' }}>
             <h2 style={{ fontSize: '32px', color: 'var(--primary)', marginBottom: '8px' }}>Flip Practice Board</h2>
             <p style={{ color: 'var(--muted)', marginBottom: '20px' }}>Master your arithmetic skills with targeted practice.</p>
